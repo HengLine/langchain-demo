@@ -6,19 +6,19 @@
 """
 import os
 import sqlite3
+
 from dotenv import load_dotenv
+from langchain_chroma import Chroma
+from langchain_community.agent_toolkits import create_sql_agent
 ########################## langchain
 from langchain_community.chat_models import ChatTongyi
-from langchain_community.embeddings import DashScopeEmbeddings
-from langchain_chroma import Chroma
 from langchain_community.document_loaders import DirectoryLoader
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_community.embeddings import DashScopeEmbeddings
 from langchain_community.utilities import SQLDatabase
-from langchain.agents import create_openai_tools_agent, AgentExecutor
-from langchain_community.agent_toolkits import create_sql_agent, SQLDatabaseToolkit
-from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
+from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableLambda
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 # ----------------------------
 # 1. 初始化 & 环境
@@ -32,10 +32,11 @@ load_dotenv()
 
 # 全局 LLM（用于路由 + General + RAG 生成）
 llm = ChatTongyi(
-    model=os.getenv("MODEL_NAME", "qwen-turbo"),        # 可选: qwen-turbo, qwen-plus, qwen-max, qwen-max-latest
+    model=os.getenv("MODEL_NAME", "qwen-turbo"),  # 可选: qwen-turbo, qwen-plus, qwen-max, qwen-max-latest
     streaming=True,
     model_kwargs={"temperature": 0},
 )
+
 
 # ----------------------------
 # 2. 初始化数据库
@@ -55,7 +56,9 @@ def init_database():
         (2, 1, "键盘", "shipped"),
         (3, 2, "支架", "pending")
     ])
-    conn.commit(); conn.close()
+    conn.commit();
+    conn.close()
+
 
 # ----------------------------
 # 3. 初始化 RAG（Qwen Embedding）
@@ -76,6 +79,7 @@ def init_rag():
     vs = Chroma.from_documents(splits, embeddings, persist_directory=VECTOR_STORE_PATH)
     return vs.as_retriever(k=3)
 
+
 # ----------------------------
 # 4. 子系统实现（封装为 Runnable）
 # ----------------------------
@@ -91,6 +95,7 @@ router_prompt = ChatPromptTemplate.from_messages([
 ])
 router_chain = router_prompt | llm | StrOutputParser()
 
+
 # --- DB Agent（封装为 Runnable）---
 def get_db_response(query: str) -> str:
     db = SQLDatabase.from_uri(f"sqlite:///{DB_PATH}")
@@ -101,7 +106,9 @@ def get_db_response(query: str) -> str:
     except Exception as e:
         return f"数据库查询失败：{str(e)}"
 
+
 db_runnable = RunnableLambda(get_db_response)
+
 
 # --- RAG Chain ---
 def get_rag_response(query: str) -> str:
@@ -117,6 +124,7 @@ def get_rag_response(query: str) -> str:
     chain = rag_prompt | llm | StrOutputParser()
     return chain.invoke({"context": context, "query": query})
 
+
 rag_runnable = RunnableLambda(get_rag_response)
 
 # --- General Chain ---
@@ -125,6 +133,7 @@ general_prompt = ChatPromptTemplate.from_messages([
     ("human", "{input}")
 ])
 general_chain = general_prompt | llm | StrOutputParser()
+
 
 # ----------------------------
 # 5. 主执行逻辑（Chain 风格路由）
@@ -141,6 +150,7 @@ def route_and_run(user_input: str) -> str:
         return rag_runnable.invoke(user_input)
     else:
         return general_chain.invoke({"input": user_input})
+
 
 # ----------------------------
 # 6. 主程序
@@ -167,6 +177,7 @@ def main():
             print("智能客服:", response)
         except Exception as e:
             print("智能客服: 系统错误，请稍后重试。", str(e))
+
 
 if __name__ == "__main__":
     main()

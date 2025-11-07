@@ -142,15 +142,18 @@ def general_agent(state: AgentState):
 # ----------------------------
 # 4. 构建 LangGraph 工作流
 # ----------------------------
+
+# 路由逻辑
 def route_to_agent(state: AgentState) -> Literal["db_agent", "rag_agent", "general_agent"]:
     return state["next"]
 
+# 构建 LangGraph
 graph_builder = StateGraph(AgentState)
 graph_builder.add_node("router", router_agent)
 graph_builder.add_node("db_agent", db_agent)
 graph_builder.add_node("rag_agent", rag_agent)
 graph_builder.add_node("general_agent", general_agent)
-
+# 路由到具体 agent
 graph_builder.add_conditional_edges(
     "router",
     route_to_agent,
@@ -160,7 +163,7 @@ graph_builder.add_conditional_edges(
 graph_builder.add_edge("db_agent", END)
 graph_builder.add_edge("rag_agent", END)
 graph_builder.add_edge("general_agent", END)
-
+# 设置入口
 graph_builder.set_entry_point("router")
 app = graph_builder.compile()
 

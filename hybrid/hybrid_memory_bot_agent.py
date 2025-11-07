@@ -8,11 +8,13 @@ import os
 import sqlite3
 
 from langchain.agents import create_openai_tools_agent, AgentExecutor
+from langchain_community.agent_toolkits import create_sql_agent
 # 对话记忆
 from langchain.memory import ConversationSummaryMemory
+#
 from langchain_community.document_loaders import DirectoryLoader
 from langchain_community.utilities import SQLDatabase
-from langchain_community.vectorstores import Chroma
+from langchain_chroma import Chroma
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.prompts import PromptTemplate
 from langchain_core.tools import Tool
@@ -95,7 +97,6 @@ def query_database(query: str) -> str:
     """查询订单、用户等结构化数据"""
     db = SQLDatabase.from_uri(f"sqlite:///{DB_PATH}")
     llm = ChatOllama(base_url="http://localhost:11434", model="qwen3:4b", temperature=0)
-    from langchain_community.agent_toolkits import create_sql_agent
     agent = create_sql_agent(llm=llm, db=db, agent_type="openai-tools")
     try:
         result = agent.invoke({"input": query})
