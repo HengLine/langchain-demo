@@ -10,7 +10,8 @@ import sqlite3
 from langchain.agents import create_openai_tools_agent, AgentExecutor
 from langchain_community.document_loaders import DirectoryLoader
 from langchain_community.utilities import SQLDatabase
-from langchain_community.vectorstores import Chroma
+from langchain_chroma import Chroma
+from langchain_community.agent_toolkits import create_sql_agent
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.tools import Tool
 # from langchain_openai import ChatOpenAI, OpenAIEmbeddings
@@ -95,7 +96,6 @@ def query_database(query: str) -> str:
     db = SQLDatabase.from_uri(f"sqlite:///{DB_PATH}")
     # llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
     llm = ChatOllama(base_url="http://localhost:11434", model="qwen3:4b", temperature=0)
-    from langchain_community.agent_toolkits import create_sql_agent
     agent = create_sql_agent(llm=llm, db=db, agent_type="openai-tools")
     try:
         result = agent.invoke({"input": query})

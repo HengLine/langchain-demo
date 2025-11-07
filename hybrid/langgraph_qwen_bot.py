@@ -1,6 +1,6 @@
 """
 @FileName: langgraph_qwen_bot.py
-@Description: 
+@Description: 通过 LangGraph 构建的多智能体客服机器人（数据库 & 知识库），使用 Qwen 或 Ollama 作为基础模型
 @Author: HengLine
 @Time: 2025/11/6 22:17
 """
@@ -8,8 +8,9 @@ import os
 import sqlite3
 from typing import Annotated, Literal, TypedDict
 from dotenv import load_dotenv
-#
-from langchain_community.vectorstores import Chroma
+########################## langchain
+# from langchain_community.vectorstores import Chroma
+from langchain_chroma import Chroma
 from langchain_community.document_loaders import DirectoryLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 # from langchain_ollama import ChatOllama, OllamaEmbeddings
@@ -20,7 +21,7 @@ from langchain_community.agent_toolkits import create_sql_agent
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.messages import HumanMessage, AIMessage
 from pydantic import BaseModel, Field
-
+########################## langgraph
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
 
