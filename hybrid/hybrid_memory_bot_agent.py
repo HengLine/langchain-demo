@@ -6,20 +6,29 @@
 """
 import os
 import sqlite3
-
+import traceback
+from dotenv import load_dotenv
+#
 from langchain.agents import create_openai_tools_agent, AgentExecutor
 from langchain_community.agent_toolkits import create_sql_agent
-# 对话记忆
-from langchain.memory import ConversationSummaryMemory
-#
 from langchain_community.document_loaders import DirectoryLoader
 from langchain_community.utilities import SQLDatabase
-from langchain_chroma import Chroma
+from langchain_community.chat_models import ChatTongyi
+from langchain_community.embeddings import DashScopeEmbeddings
 from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
-from langchain_core.prompts import PromptTemplate
 from langchain_core.tools import Tool
-from langchain_ollama import OllamaEmbeddings, ChatOllama
+from langchain_chroma import Chroma
+# from langchain_ollama import OllamaEmbeddings, ChatOllama
+
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+# ----------------------------
+# 记忆模块
+# ----------------------------
+from hybrid.hybrid_memory import StructuredMemory
+
+# 加载 .env 文件中的环境变量
+load_dotenv()
 
 # ----------------------------
 # 1. 初始化数据库
@@ -53,7 +62,7 @@ def init_database():
         (1, 1, "无线蓝牙耳机", "delivered", "2024-10-01"),
         (2, 2, "机械键盘", "shipped", "2025-11-01"),
         (3, 1, "智能手机", "shipped", "2025-09-01"),
-        (4, 2, "显示器支架", "pending", "2025-11-11"),
+        (4, 2, "显示器支架", "pending", "2025-11-05"),
     ])
     conn.commit()
     conn.close()
@@ -65,9 +74,9 @@ def init_database():
 KNOWLEDGE_DIR = "./knowledge_base"
 VECTOR_STORE_PATH = "../data/vectorstore"
 
-
 def init_rag():
-    embedding = OllamaEmbeddings(base_url="http://localhost:11434", model="nomic-embed-text")
+    # embedding = OllamaEmbeddings(base_url="http://localhost:11434", model="nomic-embed-text")
+    embedding = DashScopeEmbeddings(model="text-embedding-v1")
 
     if os.path.exists(VECTOR_STORE_PATH):
         vectorstore = Chroma(
@@ -86,9 +95,14 @@ def init_rag():
         embedding=embedding,
         persist_directory=VECTOR_STORE_PATH
     )
-    vectorstore.persist()
     return vectorstore.as_retriever(search_kwargs={"k": 3})
 
+
+
+# 定义 LLM
+# llm = ChatOllama(base_url="http://localhost:11434", model="qwen3:4b", temperature=0)
+llm = ChatTongyi(model=os.getenv("MODEL_NAME", "qwen-turbo"), model_kwargs={"temperature": 0})
+memory = StructuredMemory(llm)
 
 # ----------------------------
 # 3. 定义工具函数
@@ -96,13 +110,41 @@ def init_rag():
 def query_database(query: str) -> str:
     """查询订单、用户等结构化数据"""
     db = SQLDatabase.from_uri(f"sqlite:///{DB_PATH}")
-    llm = ChatOllama(base_url="http://localhost:11434", model="qwen3:4b", temperature=0)
     agent = create_sql_agent(llm=llm, db=db, agent_type="openai-tools")
     try:
         result = agent.invoke({"input": query})
         return result["output"]
     except Exception as e:
         return f"数据库查询失败: {str(e)}"
+
+
+def query_user_database(query: str) -> str:
+    """查询订单、用户等结构化数据"""
+    # 1. 从对话历史中提取用户身份
+    user_name = memory.extract_last_user_name()
+    # 2. 改写用户查询，显式包含用户名
+    query = f"（当前用户姓名：{user_name}）{query}" if user_name else query
+    # query = memory.resolve_context_reference(query)
+    print(f"[DB 调试] 增强后查询: {query}")
+
+
+    # 自定义 prompt，指导 Agent 如何查用户
+    prompt = ChatPromptTemplate.from_messages([
+        ("system", "你是一个订单查询助手。数据库包含 users(id, name) 和 orders(user_id, product, status) 表。\n"
+                   "当用户提到姓名（如'张三'），请先从 users 表查 id，再关联 orders 表。\n"
+                   "只用简洁明确的中文返回最终答案，不要输出 SQL 信息。"),
+        ("human", "{input}"),
+        MessagesPlaceholder("agent_scratchpad")
+    ])
+
+    db = SQLDatabase.from_uri(f"sqlite:///{DB_PATH}")
+    agent = create_sql_agent(llm=llm, db=db, extra_prompt_messages=prompt.messages, agent_type="openai-tools")
+    try:
+        result = agent.invoke({"input": query})
+        return result["output"]
+    except Exception as e:
+        return f"数据库查询失败: {str(e)}"
+
 
 
 def query_knowledge_base(query: str) -> str:
@@ -113,7 +155,6 @@ def query_knowledge_base(query: str) -> str:
     if not context.strip():
         return "知识库中未找到相关信息。"
     # 使用 LLM 生成自然语言回答
-    llm = ChatOllama(base_url="http://localhost:11434", model="qwen3:4b", temperature=0)
     prompt = f"你是一个客服，根据以下资料回答问题：\n\n{context}\n\n问题：{query}\n回答："
     response = llm.invoke(prompt)
     return response.content
@@ -126,7 +167,7 @@ def create_hybrid_agent():
     tools = [
         Tool(
             name="订单与用户查询",
-            func=query_database,
+            func=query_user_database,
             description="用于查询用户的订单状态、购买记录、个人信息等结构化数据。"
         ),
         Tool(
@@ -136,29 +177,13 @@ def create_hybrid_agent():
         )
     ]
 
-    llm = ChatOllama(base_url="http://localhost:11434", model="qwen3:4b", temperature=0)
-
-    # 创建自动摘要记忆
-    summary_prompt = PromptTemplate.from_template(
-        "请将以下对话压缩成一段简洁的中文摘要，保留关键信息（如用户姓名、订单、问题类型）：\n\n{summary}\n\n当前对话：\nHuman: {new_lines}\nAI:"
-    )
-
-    memory = ConversationSummaryMemory(
-        llm=llm,
-        memory_key="chat_history",
-        return_messages=True,  # 以消息对象形式返回，兼容 Agent
-        human_prefix = "Human",
-        ai_prefix = "AI",
-        prompt = summary_prompt  # ← 自定义摘要 prompt
-    )
-
     # Agent 系统提示
     prompt = ChatPromptTemplate.from_messages([
         ("system", "你是一个智能客服助手。请根据用户问题选择合适的工具：\n"
                    "- 如果问题涉及订单、发货、用户信息等，请使用‘订单与用户查询’工具。\n"
                    "- 如果问题涉及退货、政策、产品说明等，请使用‘客服知识库查询’工具。\n"
                    "请用简洁、友好的中文回答。"),
-        MessagesPlaceholder("chat_history"),  # 记忆注入点(摘要会注入到这里)
+        # MessagesPlaceholder("chat_history"),  # 记忆注入点，ConversationSummaryMemory 中 return_messages=True 时可用
         ("human", "{input}"),
         MessagesPlaceholder("agent_scratchpad")
     ])
@@ -167,8 +192,8 @@ def create_hybrid_agent():
     executor = AgentExecutor(
         agent=agent,
         tools=tools,
-        memory=memory,  # 绑定记忆
-        verbose=True,
+        memory=memory.summary_memory,  # 绑定记忆
+        verbose=False,  # 是否调试
         handle_parsing_errors=True)
     return executor
 
@@ -203,6 +228,7 @@ def main():
         except Exception as e:
             error_msg = "抱歉，我暂时无法处理这个问题，需要人工介入。"
             print("智能客服:", error_msg, str(e))
+            traceback.print_exc()  # 打印完整的异常堆栈
 
 
 if __name__ == "__main__":

@@ -12,10 +12,11 @@
 
 
 每个智能体说明：
-- hybrid_bot.py 为单体智能体，集成多种能力，支持多轮对话。
-- hybrid_memory_bot.py 为具备记忆功能的智能体，自动摘要记忆，支持多轮对话。
-- langgraph_qwen_bot.py 为通过 langgraph 的多智能体协作实现的智能客服。
-- chain_qwen_bot.py 为采用 Chain 编排 实现多能力融合的智能客服。
+- hybrid_bot_agent 为单体智能体，集成多种能力，支持多轮对话。
+- hybrid_memory_bot_agent 为具备记忆功能的智能体，自动摘要记忆，支持多轮对话。
+- hybrid_langgraph_multi_agent 为通过 langgraph 的多智能体协作实现的智能客服。
+- hybrid_langgraph_summarized_multi_agent 为通过 langgraph 的多智能体协作实现的具备记忆功能、上下文理解的智能客服。
+- hybrid_chain_multi_agent 为采用 Chain 编排 实现多能力融合的智能客服。
 
 
 
